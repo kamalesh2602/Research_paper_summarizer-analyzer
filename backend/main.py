@@ -1,78 +1,154 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from typing import List
 import os
 import shutil
+import uuid
+from typing import Dict, List, Optional
 
-from backend.loaders import load_documents, split_documents
-from backend.rag import rag_pipeline
-from backend.agents import run_summarizer_agent, run_analyzer_agent, run_chat_agent
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-app = FastAPI(title="Research Paper Analyzer API")
+from backend.agents import run_analyzer_agent, run_chat_agent, run_summarizer_agent
+from backend.config import UPLOAD_DIR
+from backend.loaders import load_documents, sanitize_filename, split_documents
+from backend.rag import QdrantConnectionError, rag_pipeline
 
-UPLOAD_DIR = "data/uploads"
+app = FastAPI(title="Research Paper Analyzer API")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
 
 class ChatRequest(BaseModel):
     query: str
+    doc_id: Optional[str] = None
 
-@app.get("/debug")
-async def debug_info():
-    from backend.config import GEMINI_API_KEY
-    return {"key": GEMINI_API_KEY[:10] + "..." if GEMINI_API_KEY else None}
+
+def _resolve_doc_id(doc_id: Optional[str]) -> str:
+    """Resolve an explicit doc_id or auto-select when exactly one document exists."""
+    if doc_id:
+        if not rag_pipeline.document_exists(doc_id):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Document '{doc_id}' was not found in the index.",
+            )
+        return doc_id
+
+    docs = rag_pipeline.list_documents()
+    if not docs:
+        raise HTTPException(
+            status_code=404,
+            detail="No documents are indexed. Please upload a document first.",
+        )
+    if len(docs) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Multiple documents are indexed. Please specify 'doc_id'.",
+        )
+    return docs[0]["doc_id"]
+
+
+@app.get("/documents")
+async def list_documents():
+    try:
+        return {"documents": rag_pipeline.list_documents()}
+    except QdrantConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.post("/upload")
 async def upload_files(files: List[UploadFile] = File(...)):
     if not files:
-        raise HTTPException(status_code=400, detail="No files provided")
-        
-    saved_paths = []
-    
-    for file in files:
-        file_path = os.path.join(UPLOAD_DIR, file.filename)
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        saved_paths.append(file_path)
-        
+        raise HTTPException(status_code=400, detail="No files provided.")
+
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    upload_root = os.path.abspath(UPLOAD_DIR)
+    saved_paths: List[str] = []
+    original_filenames: Dict[str, str] = {}
+
     try:
-        # Load and split
-        docs = load_documents(saved_paths)
+        for file in files:
+            safe_name = sanitize_filename(file.filename or "")
+            unique_name = f"{uuid.uuid4().hex}_{safe_name}"
+            file_path = os.path.abspath(os.path.join(upload_root, unique_name))
+            if not file_path.startswith(upload_root + os.sep):
+                raise ValueError("Invalid upload destination path.")
+
+            with open(file_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+            saved_paths.append(file_path)
+            original_filenames[file_path] = safe_name
+
+        docs = load_documents(saved_paths, original_filenames=original_filenames)
         chunks = split_documents(docs)
-        
-        # Add to vector store
-        rag_pipeline.add_documents(chunks)
-        
-        # Cleanup temp files
+        ingest_result = rag_pipeline.add_documents(chunks)
+
+        return {
+            "message": f"Successfully processed {len(files)} file(s).",
+            "chunks_count": len(chunks),
+            "added_chunks": ingest_result["added_chunks"],
+            "skipped_duplicates": ingest_result["skipped_duplicates"],
+            "documents": ingest_result["documents"],
+        }
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QdrantConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
         for path in saved_paths:
-            os.remove(path)
-            
-        return {"message": f"Successfully processed and embedded {len(files)} files.", "chunks_count": len(chunks)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
 
 @app.get("/summarize")
-async def summarize():
+async def summarize(doc_id: Optional[str] = Query(default=None)):
     try:
-        result = run_summarizer_agent()
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        resolved_doc_id = _resolve_doc_id(doc_id)
+        return run_summarizer_agent(resolved_doc_id)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except QdrantConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.get("/analyze")
-async def analyze():
+async def analyze(doc_id: Optional[str] = Query(default=None)):
     try:
-        result = run_analyzer_agent()
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        resolved_doc_id = _resolve_doc_id(doc_id)
+        return run_analyzer_agent(resolved_doc_id)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except QdrantConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.post("/chat")
 async def chat(request: ChatRequest):
+    if not request.query or not request.query.strip():
+        raise HTTPException(status_code=400, detail="Query must not be empty.")
     try:
-        result = run_chat_agent(request.query)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        resolved_doc_id = _resolve_doc_id(request.doc_id)
+        return run_chat_agent(request.query, resolved_doc_id)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QdrantConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.get("/")
 def read_root():
