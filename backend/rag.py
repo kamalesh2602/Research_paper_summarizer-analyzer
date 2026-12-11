@@ -1,6 +1,6 @@
 import uuid
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from langchain_core.documents import Document
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -49,9 +49,9 @@ def make_point_id(doc_id: str, chunk_index: int) -> str:
 class RAGPipeline:
     def __init__(
         self,
-        qdrant_client: Optional[QdrantClient] = None,
-        embeddings: Optional[Any] = None,
-        vector_store: Optional[QdrantVectorStore] = None,
+        qdrant_client: QdrantClient | None = None,
+        embeddings: Any | None = None,
+        vector_store: QdrantVectorStore | None = None,
         collection_name: str = COLLECTION_NAME,
         embedding_dimension: int = EMBEDDING_DIMENSION,
     ):
@@ -160,13 +160,13 @@ class RAGPipeline:
         """Return True if at least one chunk is indexed for doc_id."""
         return self.count_document_chunks(doc_id) > 0
 
-    def add_documents(self, documents: List[Document]) -> Dict[str, Any]:
+    def add_documents(self, documents: list[Document]) -> dict[str, Any]:
         """Add chunked Document objects to Qdrant with per-doc deduplication and deterministic IDs."""
         if not documents:
             return {"added_chunks": 0, "skipped_duplicates": 0, "documents": []}
 
         client = self._ensure_collection()
-        grouped: Dict[str, List[Document]] = defaultdict(list)
+        grouped: dict[str, list[Document]] = defaultdict(list)
         for doc in documents:
             doc_id = doc.metadata.get("doc_id")
             if not doc_id:
@@ -175,7 +175,7 @@ class RAGPipeline:
 
         added_chunks = 0
         skipped_duplicates = 0
-        doc_summaries: List[Dict[str, Any]] = []
+        doc_summaries: list[dict[str, Any]] = []
 
         for doc_id, doc_chunks in grouped.items():
             doc_chunks.sort(key=lambda d: int(d.metadata.get("chunk_index", 0)))
@@ -240,7 +240,7 @@ class RAGPipeline:
         query: str,
         doc_id: str,
         k: int = 5,
-    ) -> List[Tuple[Document, float]]:
+    ) -> list[tuple[Document, float]]:
         """Retrieve top-k chunks and similarity scores filtered to a single doc_id."""
         if not doc_id:
             raise ValueError("doc_id is required for retrieval.")
@@ -256,15 +256,15 @@ class RAGPipeline:
         except Exception as exc:
             raise QdrantConnectionError(f"Failed to query Qdrant: {exc}") from exc
 
-    def get_retriever(self, k: int = 5, doc_id: Optional[str] = None):
+    def get_retriever(self, k: int = 5, doc_id: str | None = None):
         """Return a LangChain retriever interface, optionally scoped to doc_id."""
         vector_store = self._get_vector_store()
-        search_kwargs: Dict[str, Any] = {"k": k}
+        search_kwargs: dict[str, Any] = {"k": k}
         if doc_id:
             search_kwargs["filter"] = build_doc_filter(doc_id)
         return vector_store.as_retriever(search_kwargs=search_kwargs)
 
-    def get_document_chunks(self, doc_id: str) -> List[Document]:
+    def get_document_chunks(self, doc_id: str) -> list[Document]:
         """Retrieve all chunks for doc_id from Qdrant sorted in document order."""
         if not doc_id:
             raise ValueError("doc_id is required.")
@@ -294,7 +294,7 @@ class RAGPipeline:
                 f"Failed to scroll chunks from Qdrant for '{doc_id}': {exc}"
             ) from exc
 
-        docs: List[Document] = []
+        docs: list[Document] = []
         for record in records:
             payload = record.payload or {}
             metadata = dict(payload.get("metadata") or {})
@@ -310,10 +310,10 @@ class RAGPipeline:
         )
         return docs
 
-    def list_documents(self) -> List[Dict[str, Any]]:
+    def list_documents(self) -> list[dict[str, Any]]:
         """List all indexed documents with their doc_id, filename, and chunk count."""
         client = self._ensure_collection()
-        counts: Dict[str, Dict[str, Any]] = {}
+        counts: dict[str, dict[str, Any]] = {}
         offset = None
 
         try:

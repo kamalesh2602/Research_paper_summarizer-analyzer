@@ -1,4 +1,5 @@
 import os
+
 import requests
 import streamlit as st
 
@@ -18,7 +19,7 @@ def fetch_documents():
         if res.status_code == 200:
             return res.json().get("documents", []), None
         return [], f"Backend error ({res.status_code}): {res.text}"
-    except Exception as exc:
+    except (requests.RequestException, ValueError) as exc:
         return [], f"Connection error: {exc}"
 
 
@@ -82,7 +83,7 @@ with st.sidebar:
                         )
                     else:
                         st.error(f"Error: {res.text}")
-                except Exception as exc:
+                except (requests.RequestException, ValueError) as exc:
                     st.error(f"Connection error: {exc}")
         else:
             st.warning("Please upload at least one file first.")
@@ -151,7 +152,7 @@ with tab1:
                     st.write(data.get("Conclusion", "N/A"))
                 else:
                     st.error(f"Error: {res.text}")
-            except Exception as exc:
+            except (requests.RequestException, ValueError) as exc:
                 st.error(f"Connection error: {exc}")
 
 with tab2:
@@ -180,7 +181,7 @@ with tab2:
                     render_list_or_text(data.get("Suggestions"))
                 else:
                     st.error(f"Error: {res.text}")
-            except Exception as exc:
+            except (requests.RequestException, ValueError) as exc:
                 st.error(f"Connection error: {exc}")
 
 with tab3:
@@ -221,5 +222,5 @@ with tab3:
                         )
                     else:
                         st.error(f"Error: {res.text}")
-                except Exception as exc:
+                except (requests.RequestException, ValueError) as exc:
                     st.error(f"Connection error: {exc}")

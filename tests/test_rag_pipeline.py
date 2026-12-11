@@ -1,6 +1,3 @@
-import json
-from pathlib import Path
-from typing import Any, List
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,14 +18,19 @@ from backend.agents import (
     run_chat_agent,
     run_summarizer_agent,
 )
-from backend.loaders import compute_doc_id, load_documents, sanitize_filename, split_documents
+from backend.loaders import (
+    compute_doc_id,
+    load_documents,
+    sanitize_filename,
+    split_documents,
+)
 from backend.rag import QdrantConnectionError, RAGPipeline
 
 
 class DeterministicFakeEmbeddings(Embeddings):
     """Keyword-sensitive 8-dim embeddings for in-memory Qdrant tests."""
 
-    def _encode(self, text: str) -> List[float]:
+    def _encode(self, text: str) -> list[float]:
         t = text.lower()
         vec = [
             1.0 if "transformer" in t or "attention" in t else 0.0,
@@ -43,10 +45,10 @@ class DeterministicFakeEmbeddings(Embeddings):
         norm = sum(x * x for x in vec) ** 0.5
         return [x / norm for x in vec]
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return [self._encode(text) for text in texts]
 
-    def embed_query(self, text: str) -> List[float]:
+    def embed_query(self, text: str) -> list[float]:
         return self._encode(text)
 
 
@@ -69,7 +71,7 @@ class FakeChatModel:
             "Suggestions": ["Explore sparse attention"],
         }
         self.chat_reply = chat_reply or "The model achieved 28.4 BLEU [p. 1]."
-        self.calls: List[str] = []
+        self.calls: list[str] = []
 
     def with_structured_output(self, schema, method="json_schema"):
         def _invoke(prompt_value):
@@ -83,9 +85,8 @@ class FakeChatModel:
 
         return RunnableLambda(_invoke)
 
-    def __ror__(self, other):
-        # Support `prompt | fake_llm`
-        return other | RunnableLambda(self.invoke)
+    def __call__(self, prompt_value, config=None):
+        return self.invoke(prompt_value, config)
 
     def invoke(self, prompt_value, config=None):
         self.calls.append(str(prompt_value))
@@ -104,7 +105,7 @@ def in_memory_pipeline() -> RAGPipeline:
 
 
 def test_sanitize_filename_blocks_path_traversal_and_bad_extensions():
-    assert sanitize_filename("my research paper (v2).pdf") == "my_research_paper__v2_.pdf"
+    assert sanitize_filename("my research paper (v2).pdf") == "my_research_paper__v2.pdf"
     with pytest.raises(ValueError, match="path traversal"):
         sanitize_filename("../../etc/passwd.pdf")
     with pytest.raises(ValueError, match="path traversal"):

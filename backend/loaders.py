@@ -1,7 +1,6 @@
 import hashlib
 import os
 import re
-from typing import Dict, List, Optional
 
 from langchain_community.document_loaders import Docx2txtLoader, PyPDFLoader, TextLoader
 from langchain_core.documents import Document
@@ -59,14 +58,14 @@ def _extract_page_number(metadata: dict) -> int:
 
 
 def load_documents(
-    file_paths: List[str],
-    original_filenames: Optional[Dict[str, str]] = None,
-) -> List[Document]:
+    file_paths: list[str],
+    original_filenames: dict[str, str] | None = None,
+) -> list[Document]:
     """Load documents from file paths and attach doc_id, filename, and 1-indexed page_number."""
     if not file_paths:
         raise ValueError("No files provided for loading.")
 
-    documents: List[Document] = []
+    documents: list[Document] = []
     for path in file_paths:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"File not found: {path}")
@@ -108,10 +107,10 @@ def load_documents(
 
 
 def split_documents(
-    documents: List[Document],
+    documents: list[Document],
     chunk_size: int = 1000,
     chunk_overlap: int = 200,
-) -> List[Document]:
+) -> list[Document]:
     """Split documents into chunks while preserving metadata and assigning per-document chunk_index."""
     if not documents:
         raise ValueError("No documents provided for splitting.")
@@ -123,8 +122,8 @@ def split_documents(
     )
     chunks = text_splitter.split_documents(documents)
 
-    per_doc_index: Dict[str, int] = {}
-    valid_chunks: List[Document] = []
+    per_doc_index: dict[str, int] = {}
+    valid_chunks: list[Document] = []
     for chunk in chunks:
         if not chunk.page_content or not chunk.page_content.strip():
             continue

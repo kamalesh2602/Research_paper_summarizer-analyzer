@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Any, Dict, List, Optional, Type, TypeVar
+from typing import Any, TypeVar
 
 from langchain_core.documents import Document
 from langchain_core.prompts import PromptTemplate
@@ -31,14 +31,14 @@ class PaperSummary(BaseModel):
 
 
 class PaperAnalysis(BaseModel):
-    Strengths: List[str] = Field(description="Key technical and methodological strengths.")
-    Weaknesses: List[str] = Field(description="Key weaknesses, gaps, or methodological flaws.")
+    Strengths: list[str] = Field(description="Key technical and methodological strengths.")
+    Weaknesses: list[str] = Field(description="Key weaknesses, gaps, or methodological flaws.")
     Novelty: str = Field(description="What is new or innovative about this research.")
-    Limitations: List[str] = Field(description="Stated or implied limitations of the study.")
-    Suggestions: List[str] = Field(description="Concrete suggestions or future work.")
+    Limitations: list[str] = Field(description="Stated or implied limitations of the study.")
+    Suggestions: list[str] = Field(description="Concrete suggestions or future work.")
 
 
-_llm: Optional[ChatGoogleGenerativeAI] = None
+_llm: ChatGoogleGenerativeAI | None = None
 
 
 def get_llm() -> ChatGoogleGenerativeAI:
@@ -75,7 +75,7 @@ def _extract_text(raw: Any) -> str:
     return str(content)
 
 
-def parse_structured_output(raw: Any, schema: Type[SchemaT]) -> Dict[str, Any]:
+def parse_structured_output(raw: Any, schema: type[SchemaT]) -> dict[str, Any]:
     """Parse and validate LLM output into a dictionary matching schema."""
     if isinstance(raw, schema):
         return raw.model_dump(by_alias=True)
@@ -91,7 +91,7 @@ def parse_structured_output(raw: Any, schema: Type[SchemaT]) -> Dict[str, Any]:
     if match:
         candidates.append(match.group(0))
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for candidate in candidates:
         try:
             parsed = json.loads(candidate)
@@ -106,10 +106,10 @@ def parse_structured_output(raw: Any, schema: Type[SchemaT]) -> Dict[str, Any]:
 
 def _invoke_structured(
     prompt: PromptTemplate,
-    variables: Dict[str, Any],
-    schema: Type[SchemaT],
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    variables: dict[str, Any],
+    schema: type[SchemaT],
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     """Invoke LLM using native structured output with schema validation fallback."""
     active_llm = llm_client or get_llm()
     if hasattr(active_llm, "with_structured_output"):
@@ -126,7 +126,7 @@ def _invoke_structured(
     return parse_structured_output(raw, schema)
 
 
-def format_chunks_with_citations(docs: List[Document]) -> str:
+def format_chunks_with_citations(docs: list[Document]) -> str:
     """Format retrieved or ordered chunks with filename, page number, and chunk index."""
     formatted_parts = []
     for doc in docs:
@@ -140,17 +140,17 @@ def format_chunks_with_citations(docs: List[Document]) -> str:
 
 
 def batch_documents_by_chars(
-    docs: List[Document],
+    docs: list[Document],
     max_chars: int = MAX_CONTEXT_CHARS,
-) -> List[List[Document]]:
+) -> list[list[Document]]:
     """Group ordered chunks into contiguous batches within max_chars without dropping chunks."""
     if not docs:
         return []
     if max_chars <= 0:
         raise ValueError("max_chars must be positive.")
 
-    batches: List[List[Document]] = []
-    current_batch: List[Document] = []
+    batches: list[list[Document]] = []
+    current_batch: list[Document] = []
     current_len = 0
 
     for doc in docs:
@@ -170,9 +170,9 @@ def batch_documents_by_chars(
 
 
 def _summarize_batches(
-    batches: List[List[Document]],
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    batches: list[list[Document]],
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     single_prompt = PromptTemplate(
         template=(
             "You are an expert Research Paper Summarizer.\n"
@@ -226,9 +226,9 @@ def _summarize_batches(
 
 
 def _analyze_batches(
-    batches: List[List[Document]],
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    batches: list[list[Document]],
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     single_prompt = PromptTemplate(
         template=(
             "You are an expert Research Paper Analyzer.\n"
@@ -283,11 +283,12 @@ def _analyze_batches(
 def run_summarizer_agent(
     doc_id: str,
     max_context_chars: int = MAX_CONTEXT_CHARS,
-    pipeline: RAGPipeline = rag_pipeline,
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    pipeline: RAGPipeline | None = None,
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     """Summarize the complete selected paper in document order."""
-    docs = pipeline.get_document_chunks(doc_id)
+    active_pipeline = pipeline or rag_pipeline
+    docs = active_pipeline.get_document_chunks(doc_id)
     if not docs:
         raise ValueError(f"No chunks found for document '{doc_id}'.")
 
@@ -301,11 +302,12 @@ def run_summarizer_agent(
 def run_analyzer_agent(
     doc_id: str,
     max_context_chars: int = MAX_CONTEXT_CHARS,
-    pipeline: RAGPipeline = rag_pipeline,
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    pipeline: RAGPipeline | None = None,
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     """Critically analyze the complete selected paper in document order."""
-    docs = pipeline.get_document_chunks(doc_id)
+    active_pipeline = pipeline or rag_pipeline
+    docs = active_pipeline.get_document_chunks(doc_id)
     if not docs:
         raise ValueError(f"No chunks found for document '{doc_id}'.")
 
@@ -321,14 +323,15 @@ def run_chat_agent(
     doc_id: str,
     k: int = 5,
     min_score: float = MIN_RELEVANCE_SCORE,
-    pipeline: RAGPipeline = rag_pipeline,
-    llm_client: Optional[Any] = None,
-) -> Dict[str, Any]:
+    pipeline: RAGPipeline | None = None,
+    llm_client: Any | None = None,
+) -> dict[str, Any]:
     """Answer user questions grounded strictly in the selected document with page citations."""
     if not query or not query.strip():
         raise ValueError("Query must not be empty.")
 
-    results = pipeline.retrieve(query=query, doc_id=doc_id, k=k)
+    active_pipeline = pipeline or rag_pipeline
+    results = active_pipeline.retrieve(query=query, doc_id=doc_id, k=k)
     relevant_results = [
         (doc, float(score) if score is not None else 1.0)
         for doc, score in results

@@ -1,7 +1,7 @@
 import os
 import shutil
 import uuid
-from typing import Dict, List, Optional
+from typing import Annotated
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
@@ -17,10 +17,10 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 class ChatRequest(BaseModel):
     query: str
-    doc_id: Optional[str] = None
+    doc_id: str | None = None
 
 
-def _resolve_doc_id(doc_id: Optional[str]) -> str:
+def _resolve_doc_id(doc_id: str | None) -> str:
     """Resolve an explicit doc_id or auto-select when exactly one document exists."""
     if doc_id:
         if not rag_pipeline.document_exists(doc_id):
@@ -45,7 +45,7 @@ def _resolve_doc_id(doc_id: Optional[str]) -> str:
 
 
 @app.get("/documents")
-async def list_documents():
+def list_documents():
     try:
         return {"documents": rag_pipeline.list_documents()}
     except QdrantConnectionError as exc:
@@ -55,14 +55,14 @@ async def list_documents():
 
 
 @app.post("/upload")
-async def upload_files(files: List[UploadFile] = File(...)):
+def upload_files(files: Annotated[list[UploadFile], File(...)]):
     if not files:
         raise HTTPException(status_code=400, detail="No files provided.")
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     upload_root = os.path.abspath(UPLOAD_DIR)
-    saved_paths: List[str] = []
-    original_filenames: Dict[str, str] = {}
+    saved_paths: list[str] = []
+    original_filenames: dict[str, str] = {}
 
     try:
         for file in files:
@@ -104,10 +104,10 @@ async def upload_files(files: List[UploadFile] = File(...)):
 
 
 @app.get("/summarize")
-async def summarize(doc_id: Optional[str] = Query(default=None)):
+def summarize(doc_id: Annotated[str | None, Query()] = None):
     try:
         resolved_doc_id = _resolve_doc_id(doc_id)
-        return run_summarizer_agent(resolved_doc_id)
+        return run_summarizer_agent(resolved_doc_id, pipeline=rag_pipeline)
     except HTTPException:
         raise
     except ValueError as exc:
@@ -119,10 +119,10 @@ async def summarize(doc_id: Optional[str] = Query(default=None)):
 
 
 @app.get("/analyze")
-async def analyze(doc_id: Optional[str] = Query(default=None)):
+def analyze(doc_id: Annotated[str | None, Query()] = None):
     try:
         resolved_doc_id = _resolve_doc_id(doc_id)
-        return run_analyzer_agent(resolved_doc_id)
+        return run_analyzer_agent(resolved_doc_id, pipeline=rag_pipeline)
     except HTTPException:
         raise
     except ValueError as exc:
@@ -134,12 +134,12 @@ async def analyze(doc_id: Optional[str] = Query(default=None)):
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest):
+def chat(request: ChatRequest):
     if not request.query or not request.query.strip():
         raise HTTPException(status_code=400, detail="Query must not be empty.")
     try:
         resolved_doc_id = _resolve_doc_id(request.doc_id)
-        return run_chat_agent(request.query, resolved_doc_id)
+        return run_chat_agent(request.query, resolved_doc_id, pipeline=rag_pipeline)
     except HTTPException:
         raise
     except ValueError as exc:
