@@ -9,6 +9,38 @@ A Retrieval-Augmented Generation (RAG) application for summarizing and analyzing
 * **Qdrant** – Vector Database
 * **Google Gemini** – Embeddings & LLM
 
+## Features
+
+- **Research paper summarization** – Generate structured summaries covering the paper's key contributions and findings.
+- **Critical analysis** – Analyze research papers and extract important insights.
+- **Document-grounded Q&A** – Ask questions about an uploaded paper and receive answers supported by retrieved content.
+- **Page-level citations** – Return source excerpts with PDF page references to make answers traceable.
+- **Document isolation** – Scope retrieval to the selected paper; when multiple papers are indexed, the user must select which document to query.
+- **Duplicate detection** – Use SHA-256 document identifiers and deterministic chunk IDs to avoid indexing the same paper repeatedly.
+- **Multiple document formats** – Load PDF, DOCX, and TXT research documents.
+- **Streamlit interface + FastAPI backend** – Upload, select, summarize, analyze, and chat with research papers through the application UI.
+
+## Technical Implementation
+
+- **Backend:** FastAPI
+- **Frontend:** Streamlit
+- **RAG orchestration:** LangChain
+- **LLM:** Google Gemini 2.5 Flash
+- **Embeddings:** `gemini-embedding-2` (3072 dimensions)
+- **Vector database:** Qdrant with cosine similarity
+- **Validation:** Pytest
+
+The ingestion pipeline extracts document text, tracks page numbers, splits content into chunks, and stores chunk metadata in Qdrant. Retrieval filters by document ID so context from other indexed papers is not mixed into a response. Summary and analysis outputs use structured schemas, while Q&A responses include retrieved source excerpts and page references. When the retrieved evidence is insufficient, the application abstains rather than inventing an answer.
+
+## Validation
+
+- **8 automated tests passed** for the RAG pipeline.
+- **Live integration smoke test passed** for Gemini authentication, 3072-dimensional embeddings, Qdrant connectivity and indexing, PDF upload, duplicate detection, summarization, critical analysis, Q&A, citation grounding, and document isolation.
+- End-to-end isolation was verified with **2 research papers and 144 indexed chunks**.
+- Citation excerpts were checked against the corresponding extracted PDF pages.
+
+> Live integration testing used a temporary local Qdrant instance. For normal local use, start a persistent Qdrant service before launching the application. Existing documents indexed before document-level metadata was introduced may need to be re-indexed.
+
 ---
 
 # Setup
